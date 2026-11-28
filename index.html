@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NOËL · 圣诞树互动</title>
+<style>
+:root{--green:#071b16;--gold:#d7b66b;--red:#9d2730;--cream:#f4e9ce}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#061510;color:var(--cream);font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 42%,transparent 10%,rgba(0,0,0,.35) 75%,rgba(0,0,0,.82) 130%)}
+#stage{position:fixed;inset:0}canvas{display:block}
+.hud{position:fixed;z-index:3;inset:0;pointer-events:none}
+.top{position:absolute;top:28px;left:34px;right:34px;display:flex;justify-content:space-between;align-items:flex-start}
+.brand{font-size:11px;letter-spacing:.36em;color:#d8bd7d}.brand small{display:block;margin-top:9px;color:#8e9d87;letter-spacing:.2em;font:9px Arial,sans-serif}
+.counter{text-align:right;color:#bba878;font:10px Arial,sans-serif;letter-spacing:.18em}
+.title{position:absolute;top:13%;width:100%;text-align:center;font-size:clamp(25px,4vw,48px);letter-spacing:.32em;color:#e8d5a4;text-shadow:0 0 28px #d7b66b55;font-weight:400}
+.subtitle{display:block;margin-top:12px;font:9px Arial,sans-serif;letter-spacing:.42em;color:#9caa91}
+.bottom{position:absolute;bottom:26px;left:34px;right:34px;display:flex;justify-content:space-between;align-items:end}
+.status{font:10px Arial,sans-serif;letter-spacing:.18em;color:#d5bc7b}.status b{color:#f4e9ce;font-weight:400}
+.hints{display:flex;gap:18px;flex-wrap:wrap;justify-content:flex-end;font:9px Arial,sans-serif;letter-spacing:.12em;color:#a7b09b}
+.hints span{white-space:nowrap}.key{color:#e5c77d;margin-right:5px}
+.controls{position:fixed;z-index:5;left:50%;bottom:76px;transform:translateX(-50%);display:flex;gap:9px;pointer-events:auto}
+button,.upload{border:1px solid #b99b5d88;background:#071a16cc;color:#e8d5a4;padding:10px 15px;font:9px Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;backdrop-filter:blur(12px);transition:.25s}
+button:hover,.upload:hover{background:#b99b5d;color:#071a16}
+#photoInput{display:none}.camera{position:fixed;z-index:4;right:24px;bottom:85px;width:124px;height:92px;object-fit:cover;opacity:.38;transform:scaleX(-1);border:1px solid #c6a65c55;border-radius:2px;display:none}
+#camToggle{position:fixed;right:34px;top:28px;z-index:5}
+#toast{position:fixed;z-index:6;left:50%;top:23%;transform:translateX(-50%);font:10px Arial,sans-serif;letter-spacing:.18em;color:#dfc783;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center}
+#toast.show{opacity:1}
+@media(max-width:650px){.top{top:18px;left:18px;right:18px}.title{top:17%}.bottom{left:18px;right:18px;bottom:18px;display:block}.hints{margin-top:12px;justify-content:flex-start;gap:10px}.controls{bottom:100px;width:95%;justify-content:center}.controls button,.upload{padding:9px 10px;font-size:8px}#camToggle{right:18px;top:56px}.camera{width:90px;height:68px;bottom:145px;right:14px}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="hud">
+  <div class="top"><div class="brand">圣诞小屋<small>互动圣诞体验</small></div><div class="counter" id="photoCount">00 / 照片</div></div>
+  <div class="title">圣诞快乐<span class="subtitle">冬日里的一点魔法</span></div>
+  <div class="bottom"><div class="status">模式 &nbsp;·&nbsp; <b id="modeLabel">聚合圣诞树</b></div><div class="hints"><span><i class="key">✊</i>握拳 · 聚合</span><span><i class="key">✋</i>张掌 · 散开</span><span><i class="key">🤏</i>捏合 · 抓取照片</span><span><i class="key">↔</i>移动手掌 · 旋转</span></div></div>
+</div>
+<div class="controls">
+  <button id="treeBtn">聚合</button><button id="scatterBtn">散开</button><button id="nextBtn">下一张照片</button>
+  <label class="upload" for="photoInput">＋ 添加照片</label><input id="photoInput" type="file" accept="image/*" multiple>
+</div>
+<button id="camToggle">开启手势</button>
+<video class="camera" id="webcam" autoplay playsinline muted></video>
+<div id="toast"></div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
+
+const $=s=>document.querySelector(s), stage=$('#stage'), video=$('#webcam');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x061510); scene.fog=new THREE.FogExp2(0x061510,.035);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,100); camera.position.set(0,1.8,12.5);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15; stage.appendChild(renderer.domElement);
+const composer=new EffectComposer(renderer); composer.addPass(new RenderPass(scene,camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),1.15,.7,.18)); composer.addPass(new OutputPass());
+scene.add(new THREE.AmbientLight(0x9cb49a,.8));
+const keyLight=new THREE.PointLight(0xffd98a,95,28); keyLight.position.set(3,5,5); scene.add(keyLight);
+const redLight=new THREE.PointLight(0x9d2730,32,18); redLight.position.set(-4,1,1); scene.add(redLight);
+const gold=new THREE.MeshStandardMaterial({color:0xc7a45c,metalness:.88,roughness:.23,emissive:0x4a2d08,emissiveIntensity:.3});
+const green=new THREE.MeshStandardMaterial({color:0x123d2b,metalness:.35,roughness:.48});
+const red=new THREE.MeshStandardMaterial({color:0x9d2730,metalness:.5,roughness:.28});
+const ivory=new THREE.MeshStandardMaterial({color:0xf0dfb5,metalness:.25,roughness:.3});
+const root=new THREE.Group(); scene.add(root);
+const ornaments=[]; const photos=[]; let mode='tree', selected=-1, handLandmarker=null, lastVideoTime=-1, cameraOn=false, gestureCooldown=0;
+const tmp=new THREE.Object3D(), color=new THREE.Color();
+const rand=(a,b)=>a+Math.random()*(b-a);
+function treePoint(i,n){const y=rand(-3.45,3.25), t=(y+3.45)/6.7, r=(1-t)*2.15+.08, a=i*2.39996+rand(-.18,.18); return new THREE.Vector3(Math.cos(a)*r, y, Math.sin(a)*r);}
+function addInstanced(geometry,material,count,kind){
+ const mesh=new THREE.InstancedMesh(geometry,material,count); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(mesh);
+ for(let i=0;i<count;i++){
+  const target=treePoint(i,count), spread=new THREE.Vector3(rand(-5.8,5.8),rand(-4.4,4.4),rand(-5,4));
+  const scale=kind==='sphere'?rand(.045,.12):rand(.07,.16);
+  ornaments.push({mesh,index:i,tree:target,scatter:spread,current:target.clone(),scale,phase:rand(0,Math.PI*2),kind});
+  tmp.position.copy(target); tmp.rotation.set(rand(0,6),rand(0,6),rand(0,6)); tmp.scale.setScalar(scale); tmp.updateMatrix(); mesh.setMatrixAt(i,tmp.matrix);
+  color.set(kind==='sphere'?(Math.random()>.62?0xb9944f:0x17422f):(Math.random()>.55?0x9d2730:0xc5a45d)); mesh.setColorAt(i,color);
+ }
+ mesh.instanceMatrix.needsUpdate=true; return mesh;
+}
+addInstanced(new THREE.SphereGeometry(1,12,10),new THREE.MeshStandardMaterial({color:0xffffff,metalness:.55,roughness:.24}),260,'sphere');
+addInstanced(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xffffff,metalness:.72,roughness:.25}),95,'cube');
+// Garland spirals
+for(let j=0;j<5;j++){const pts=[];for(let k=0;k<=160;k++){const t=k/160,y=-3.2+t*6.2,r=(1-t)*2.15+.08,a=t*Math.PI*8+j*.35;pts.push(new THREE.Vector3(Math.cos(a)*r,y,Math.sin(a)*r));}const curve=new THREE.CatmullRomCurve3(pts);const line=new THREE.Mesh(new THREE.TubeGeometry(curve,220,.018,5,false),gold);root.add(line);}
+// candy-cane ornaments
+function candyCane(x,y,z,scale){const g=new THREE.Group();const stem=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,.72,10),ivory);stem.position.y=-.12;g.add(stem);const hook=new THREE.Mesh(new THREE.TorusGeometry(.17,.055,8,24,Math.PI),red);hook.rotation.z=Math.PI;hook.position.set(0,.23,0);g.add(hook);g.position.set(x,y,z);g.scale.setScalar(scale);root.add(g);const target=new THREE.Vector3(x,y,z);ornaments.push({object:g,tree:target,scatter:new THREE.Vector3(rand(-5,5),rand(-4,4),rand(-4,4)),current:target.clone(),phase:rand(0,6),scale:1,kind:'candy'});}
+for(let i=0;i<13;i++){const p=treePoint(i+10,13);candyCane(p.x,p.y,p.z,rand(.65,.9));}
+// star topper
+const star=new THREE.Mesh(new THREE.IcosahedronGeometry(.34,1),new THREE.MeshBasicMaterial({color:0xffdf91}));star.position.y=3.55;root.add(star);
+const starGlow=new THREE.PointLight(0xffc85e,28,8);starGlow.position.copy(star.position);root.add(starGlow);
+// atmospheric dust
+const dustGeo=new THREE.BufferGeometry(), dustCount=900, dustPos=new Float32Array(dustCount*3);
+for(let i=0;i<dustCount;i++){dustPos[i*3]=rand(-11,11);dustPos[i*3+1]=rand(-7,8);dustPos[i*3+2]=rand(-8,4);}
+dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));const dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xd7bd7c,size:.025,transparent:true,opacity:.72}));scene.add(dust);
+// photo card cloud
+function addPhoto(texture,label='MEMORY'){
+ const aspect=texture.image.width/texture.image.height, w=1.05, h=w/Math.max(.55,Math.min(1.8,aspect));
+ const group=new THREE.Group();const frame=new THREE.Mesh(new THREE.PlaneGeometry(w+.09,h+.09),gold);frame.position.z=-.025;group.add(frame);
+ const mat=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});const image=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);group.add(image);
+ const glow=new THREE.Mesh(new THREE.PlaneGeometry(w+.2,h+.2),new THREE.MeshBasicMaterial({color:0xd7b66b,transparent:true,opacity:.10,side:THREE.DoubleSide}));glow.position.z=-.04;group.add(glow);
+ const idx=photos.length, target=treePoint(idx+37,Math.max(photos.length+1,8)); target.y=rand(-2.8,2.7);
+ const spread=new THREE.Vector3(rand(-5,5),rand(-3.8,3.8),rand(-2.5,2.5));
+ group.position.copy(target);group.scale.setScalar(.72);root.add(group);
+ photos.push({group,target,scatter:spread,baseScale:.72,phase:rand(0,6),label});$('#photoCount').textContent=String(photos.length).padStart(2,'0')+' / 照片';
+}
+function addPlaceholderPhotos(){
+ const c=document.createElement('canvas');c.width=640;c.height=420;const x=c.getContext('2d');
+ [['冬日','留住这一刻'],['喜悦','让奇迹开始'],['相聚','这个冬天最温暖']].forEach((v,i)=>{const cc=document.createElement('canvas');cc.width=640;cc.height=420;const q=cc.getContext('2d');const gr=q.createLinearGradient(0,0,640,420);gr.addColorStop(0,['#173a2d','#4d1d24','#243e36'][i]);gr.addColorStop(1,['#c29a53','#b68d54','#9b713b'][i]);q.fillStyle=gr;q.fillRect(0,0,640,420);q.strokeStyle='#e5c77d';q.lineWidth=3;q.strokeRect(22,22,596,376);q.fillStyle='#f3e5c2';q.textAlign='center';q.font='36px Georgia';q.fillText(v[0],320,195);q.font='18px Georgia';q.fillText(v[1],320,235);q.fillStyle='#e8c779';for(let j=0;j<30;j++){q.beginPath();q.arc(rand(30,610),rand(30,390),rand(1,3),0,Math.PI*2);q.fill();}const tex=new THREE.CanvasTexture(cc);addPhoto(tex,'DEMO');});
+}
+addPlaceholderPhotos();
+$('#photoInput').addEventListener('change',e=>{[...e.target.files].forEach(file=>{const url=URL.createObjectURL(file);new THREE.TextureLoader().load(url,tex=>{tex.colorSpace=THREE.SRGBColorSpace;addPhoto(tex,file.name);});});e.target.value='';});
+function setMode(next){mode=next;if(next!=='photo')selected=-1;$('#modeLabel').textContent=next==='tree'?'聚合圣诞树':next==='scatter'?'散开星光':'照片回忆';}
+$('#treeBtn').onclick=()=>setMode('tree');$('#scatterBtn').onclick=()=>setMode('scatter');
+function pickPhoto(){if(!photos.length)return;let nearest=0,best=Infinity;photos.forEach((p,i)=>{const d=p.group.position.distanceTo(camera.position);if(d<best){best=d;nearest=i;}});selected=nearest;mode='photo';$('#modeLabel').textContent='照片回忆';}
+$('#nextBtn').onclick=()=>{if(!photos.length)return;selected=(selected+1)%photos.length;mode='photo';$('#modeLabel').textContent='照片回忆';};
+function showToast(s){const el=$('#toast');el.textContent=s;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1500);}
+let targetRotX=0,targetRotY=0,drag=false,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;});
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(drag){targetRotY+=(e.clientX-lastX)*.005;targetRotX+=(e.clientY-lastY)*.003;targetRotX=THREE.MathUtils.clamp(targetRotX,-.5,.5);lastX=e.clientX;lastY=e.clientY;}});
+renderer.domElement.addEventListener('dblclick',()=>{if(mode==='scatter')pickPhoto();else setMode('scatter');});
+async function enableHands(){
+ try{
+  showToast('正在请求摄像头权限…');
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false});video.srcObject=stream;await video.play();video.style.display='block';
+  const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  handLandmarker=await HandLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:1});
+  cameraOn=true;$('#camToggle').textContent='关闭手势';showToast('手势控制已启动');detectHands();
+ }catch(err){console.error(err);showToast('摄像头启动失败，请检查权限或使用鼠标交互');}
+}
+$('#camToggle').onclick=()=>{if(!cameraOn)enableHands();else{cameraOn=false;video.srcObject?.getTracks().forEach(t=>t.stop());video.style.display='none';$('#camToggle').textContent='开启手势';}};
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function detectHands(){
+ if(!cameraOn||!handLandmarker)return;
+ if(video.currentTime!==lastVideoTime&&video.readyState>=2){
+  lastVideoTime=video.currentTime;const result=handLandmarker.detectForVideo(video,performance.now());
+  if(result.landmarks?.length){const lm=result.landmarks[0],now=performance.now();
+   const wrist=lm[0],tips=[8,12,16,20],bases=[5,9,13,17];let extended=0;
+   tips.forEach((t,i)=>{if(dist(lm[t],wrist)>dist(lm[bases[i]],wrist)*1.22)extended++;});
+   const pinch=dist(lm[4],lm[8])<.065;
+   if(now>gestureCooldown){
+    if(extended<=1&&!pinch){setMode('tree');gestureCooldown=now+700;}
+    else if(extended>=4&&!pinch){setMode('scatter');gestureCooldown=now+700;}
+    else if(pinch&&mode==='scatter'){pickPhoto();gestureCooldown=now+1000;}
+   }
+   // Palm position and roll provide smooth scene control while spread.
+   if(mode==='scatter'||mode==='photo'){
+    targetRotY=THREE.MathUtils.lerp(targetRotY,(.5-lm[9].x)*1.8,.12);
+    targetRotX=THREE.MathUtils.lerp(targetRotX,(lm[9].y-.5)*.8,.12);
+   }
+  }
+ }
+ requestAnimationFrame(detectHands);
+}
+function ease(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;}
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);const time=clock.getElapsedTime();
+ root.rotation.y+=(targetRotY-root.rotation.y)*.035;root.rotation.x+=(targetRotX-root.rotation.x)*.035;
+ ornaments.forEach(o=>{
+  const dest=mode==='tree'?o.tree:o.scatter, float=mode==='tree'?0:Math.sin(time*1.1+o.phase)*.18;
+  const p=dest.clone();p.y+=float;
+  if(o.mesh){const m=o.mesh;tmp.position.copy(p);tmp.rotation.set(time*.12+o.phase,time*.18+o.phase,time*.1);const s=o.scale*(1+.08*Math.sin(time*1.8+o.phase));tmp.scale.setScalar(s);tmp.updateMatrix();m.setMatrixAt(o.index,tmp.matrix);m.instanceMatrix.needsUpdate=true;}
+  else if(o.object){o.object.position.copy(p);o.object.rotation.y=Math.sin(time+o.phase)*.3;}
+ });
+ ornaments.forEach(o=>{if(o.mesh){/* matrix interpolation intentionally driven by deterministic destination */}});
+ photos.forEach((p,i)=>{
+  const selectedPhoto=mode==='photo'&&i===selected;
+  const dest=mode==='tree'?p.target:p.scatter.clone().add(new THREE.Vector3(0,Math.sin(time+p.phase)*.12,0));
+  if(selectedPhoto){dest.set(0,.05,2.2);p.group.quaternion.copy(camera.quaternion);}
+  else{p.group.quaternion.slerp(new THREE.Quaternion(),.025);}
+  p.group.position.lerp(dest,selectedPhoto?.075:.045);
+  const targetScale=selectedPhoto?2.15:(mode==='tree'?.58:.78);
+  const current=p.group.scale.x;const ns=THREE.MathUtils.lerp(current,targetScale,.055);p.group.scale.setScalar(ns);
+  if(!selectedPhoto){p.group.rotation.z=Math.sin(time*.5+p.phase)*.035;}
+ });
+ star.rotation.y=time*.35;star.scale.setScalar(1+.07*Math.sin(time*2));
+ dust.rotation.y=time*.012;composer.render();
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>

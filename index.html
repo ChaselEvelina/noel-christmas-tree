@@ -19,14 +19,14 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;back
 .status{font:10px Arial,sans-serif;letter-spacing:.18em;color:#d5bc7b}.status b{color:#f4e9ce;font-weight:400}
 .hints{display:flex;gap:18px;flex-wrap:wrap;justify-content:flex-end;font:9px Arial,sans-serif;letter-spacing:.12em;color:#a7b09b}
 .hints span{white-space:nowrap}.key{color:#e5c77d;margin-right:5px}
-.controls{position:fixed;z-index:5;left:50%;bottom:76px;transform:translateX(-50%);display:flex;gap:9px;pointer-events:auto}
+.controls{position:fixed;z-index:5;left:50%;bottom:76px;transform:translateX(-50%);display:flex;gap:9px;flex-wrap:wrap;justify-content:center;max-width:96vw;pointer-events:auto}
 button,.upload{border:1px solid #b99b5d88;background:#071a16cc;color:#e8d5a4;padding:10px 15px;font:9px Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;backdrop-filter:blur(12px);transition:.25s}
 button:hover,.upload:hover{background:#b99b5d;color:#071a16}
 #photoInput{display:none}.camera{position:fixed;z-index:4;right:24px;bottom:85px;width:124px;height:92px;object-fit:cover;opacity:.38;transform:scaleX(-1);border:1px solid #c6a65c55;border-radius:2px;display:none}
-#camToggle{position:fixed;right:34px;top:28px;z-index:5}
+#camToggle{position:fixed;right:34px;top:66px;z-index:5}
 #toast{position:fixed;z-index:6;left:50%;top:23%;transform:translateX(-50%);font:10px Arial,sans-serif;letter-spacing:.18em;color:#dfc783;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center}
 #toast.show{opacity:1}
-@media(max-width:650px){.top{top:18px;left:18px;right:18px}.title{top:17%}.bottom{left:18px;right:18px;bottom:18px;display:block}.hints{margin-top:12px;justify-content:flex-start;gap:10px}.controls{bottom:100px;width:95%;justify-content:center}.controls button,.upload{padding:9px 10px;font-size:8px}#camToggle{right:18px;top:56px}.camera{width:90px;height:68px;bottom:145px;right:14px}}
+@media(max-width:650px){.top{top:18px;left:18px;right:18px}.title{top:16%;letter-spacing:.18em}.subtitle{letter-spacing:.24em}.bottom{left:18px;right:18px;bottom:18px;display:block}.hints{margin-top:12px;justify-content:flex-start;gap:10px}.controls{bottom:118px;width:96%;justify-content:center}.controls button,.upload{padding:10px 11px;font-size:10px}#camToggle{right:18px;top:82px}.camera{width:90px;height:68px;bottom:170px;right:14px}}
 </style>
 </head>
 <body>
@@ -34,15 +34,16 @@ button:hover,.upload:hover{background:#b99b5d;color:#071a16}
 <div class="hud">
   <div class="top"><div class="brand">圣诞小屋<small>互动圣诞体验</small></div><div class="counter" id="photoCount">00 / 照片</div></div>
   <div class="title">圣诞快乐<span class="subtitle">冬日里的一点魔法</span></div>
-  <div class="bottom"><div class="status">模式 &nbsp;·&nbsp; <b id="modeLabel">聚合圣诞树</b></div><div class="hints"><span><i class="key">✊</i>握拳 · 聚合</span><span><i class="key">✋</i>张掌 · 散开</span><span><i class="key">🤏</i>捏合 · 抓取照片</span><span><i class="key">↔</i>移动手掌 · 旋转</span></div></div>
+  <div class="bottom"><div class="status">模式 &nbsp;·&nbsp; <b id="modeLabel">聚合圣诞树</b></div><div class="hints"><span><i class="key">✊</i>握拳 · 聚合</span><span><i class="key">✋</i>张掌 · 散开</span><span><i class="key">🤏</i>捏合 · 抓取照片</span><span><i class="key">↔</i>移动手掌 · 旋转</span><span><i class="key">☝</i>拖动 · 旋转</span><span><i class="key">✌</i>双击 · 散开/抓取</span></div></div>
 </div>
 <div class="controls">
   <button id="treeBtn">聚合</button><button id="scatterBtn">散开</button><button id="nextBtn">下一张照片</button>
-  <label class="upload" for="photoInput">＋ 添加照片</label><input id="photoInput" type="file" accept="image/*" multiple>
+  <label class="upload" for="photoInput">＋ 添加照片</label><input id="photoInput" type="file" accept="image/*" multiple><button id="snowBtn">关闭雪花</button><button id="resetBtn">重置视角</button>
 </div>
 <button id="camToggle">开启手势</button>
 <video class="camera" id="webcam" autoplay playsinline muted></video>
 <div id="toast"></div>
+<script>window.addEventListener("error",()=>{const t=document.getElementById("toast");if(t&&!document.querySelector("#stage canvas")){t.textContent="加载较慢，请检查网络后刷新";t.classList.add("show");}});</script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -117,6 +118,8 @@ function setMode(next){mode=next;if(next!=='photo')selected=-1;$('#modeLabel').t
 $('#treeBtn').onclick=()=>setMode('tree');$('#scatterBtn').onclick=()=>setMode('scatter');
 function pickPhoto(){if(!photos.length)return;let nearest=0,best=Infinity;photos.forEach((p,i)=>{const d=p.group.position.distanceTo(camera.position);if(d<best){best=d;nearest=i;}});selected=nearest;mode='photo';$('#modeLabel').textContent='照片回忆';}
 $('#nextBtn').onclick=()=>{if(!photos.length)return;selected=(selected+1)%photos.length;mode='photo';$('#modeLabel').textContent='照片回忆';};
+let snowOn=true;$('#snowBtn').onclick=()=>{snowOn=!snowOn;dust.visible=snowOn;$('#snowBtn').textContent=snowOn?'关闭雪花':'开启雪花';showToast(snowOn?'雪花已开启':'雪花已关闭');};
+$('#resetBtn').onclick=()=>{targetRotX=0;targetRotY=0;setMode('tree');showToast('视角已重置');};
 function showToast(s){const el=$('#toast');el.textContent=s;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1500);}
 let targetRotX=0,targetRotY=0,drag=false,lastX=0,lastY=0;
 renderer.domElement.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;});
@@ -181,7 +184,7 @@ function animate(){
  star.rotation.y=time*.35;star.scale.setScalar(1+.07*Math.sin(time*2));
  dust.rotation.y=time*.012;composer.render();
 }
-animate();
+animate();showToast('圣诞树已点亮');
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);});
 </script>
 </body>
